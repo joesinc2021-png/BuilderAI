@@ -65,9 +65,9 @@ const PREVIEW_SHIM = `<script>
     try { Object.defineProperty(window, 'localStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.localStorage = new MemoryStorage(); }
     try { Object.defineProperty(window, 'sessionStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.sessionStorage = new MemoryStorage(); }
   }
-  // Sandboxed preview frames cannot use service workers. Any access to
-  // navigator.serviceWorker, including redefining it via defineProperty,
-  // emits a browser security error, so generated apps must avoid it here.
+  // Service workers are unavailable in sandboxed preview frames. Accessing the
+  // service worker API, including redefining it, emits a browser security
+  // error, so generated apps must avoid it here.
   try {
     Object.defineProperty(window, 'caches', { configurable: true, value: { open: function () { return Promise.resolve({ addAll: function () { return Promise.resolve(); }, add: function () { return Promise.resolve(); }, put: function () { return Promise.resolve(); }, match: function () { return Promise.resolve(undefined); }, keys: function () { return Promise.resolve([]); } }); }, match: function () { return Promise.resolve(undefined); }, has: function () { return Promise.resolve(false); }, delete: function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } } });
   } catch (e3) {}
