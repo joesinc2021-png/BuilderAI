@@ -557,12 +557,18 @@ router.post('/:id/versions/:versionId/restore', requireAuth, (req, res) => {
 router.post('/:id/conversations', requireAuth, (req, res) => {
   const project = findOwnedProject(req);
   if (!project) return res.status(404).json({ error: 'Project not found.' });
+  project.conversations = project.conversations || [];
   const title = String(req.body?.title || 'New conversation').trim().slice(0, 80) || 'New conversation';
-  const existingEmpty = (project.conversations || []).find((c) => c.id !== createdConversationGuard && c.messages.length === 0);
-  if (existingEmpty) return res.status(200).json({ conversation: existingEmpty, conversations: project.conversations });
+  const existingEmpty = project.conversations.find((c) => c.messages.length === 0);
+  if (existingEmpty) {
+    return res.json({ conversation: existingEmpty, conversations: project.conversations });
+  }
   const conversation = createConversation(project, title);
   persist();
-  res.status(201).json({ conversation, conversations: project.conversations.map((c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt })) });
+  res.status(201).json({
+    conversation,
+    conversations: project.conversations.map((c) => ({ id: c.id, title: c.title, createdAt: c.createdAt, updatedAt: c.updatedAt, messages: c.messages })),
+  });
 });
 
 router.post('/:id/chat', requireAuth, async (req, res) => {
