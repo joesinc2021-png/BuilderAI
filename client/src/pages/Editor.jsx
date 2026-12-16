@@ -383,7 +383,6 @@ export default function Editor({ projectId }) {
       setFiles(kept);
       setSavedFiles(kept);
       setActivePath((prev) => (kept.some((x) => x.path === prev) ? prev : kept[0]?.path || ''));
-      resetHistory();
       setIssues({ errors: res.errors || [], warnings: res.warnings || [], jsErrors: res.jsErrors || [] });
       setVersions(res.versions || []);
       if (res.project) setProjectMeta((prev) => ({ ...prev, ...res.project }));
