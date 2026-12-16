@@ -44,8 +44,8 @@ function requestOrigin(req) {
 }
 
 /**
- * Preview documents run in an opaque origin (the iframe keeps its sandbox
- * attribute), so access to window.localStorage throws. Generated apps expect
+ * Preview documents run in an opaque origin inside the sandboxed preview
+ * iframe, so access to window.localStorage throws. Generated apps expect
  * localStorage to work, so a small in-memory shim is injected before app code.
  */
 const PREVIEW_SHIM = `<script>
@@ -65,9 +65,8 @@ const PREVIEW_SHIM = `<script>
     try { Object.defineProperty(window, 'localStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.localStorage = new MemoryStorage(); }
     try { Object.defineProperty(window, 'sessionStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.sessionStorage = new MemoryStorage(); }
   }
-  // Service workers are unavailable in sandboxed preview frames. Accessing the
-  // service worker API, including redefining it, emits a browser security
-  // error, so generated apps must avoid it here.
+  // Background workers are unavailable in sandboxed preview frames, so
+  // generated apps must avoid relying on them here.
   try {
     Object.defineProperty(window, 'caches', { configurable: true, value: { open: function () { return Promise.resolve({ addAll: function () { return Promise.resolve(); }, add: function () { return Promise.resolve(); }, put: function () { return Promise.resolve(); }, match: function () { return Promise.resolve(undefined); }, keys: function () { return Promise.resolve([]); } }); }, match: function () { return Promise.resolve(undefined); }, has: function () { return Promise.resolve(false); }, delete: function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } } });
   } catch (e3) {}
@@ -86,16 +85,39 @@ const PREVIEW_SHIM = `<script>
     try { report('console-error', Array.prototype.map.call(arguments, String).join(' '), 0); } catch (e) {}
     origLog.apply(null, arguments);
   };
+  // Preview documents are loaded as data URLs, so page-to-page links inside a
+  // generated multi-page app are routed through the editor instead of letting
+  // the sandboxed frame request app or preview documents directly.
+  var baseEl = document.querySelector('base[href]');
+  var previewBase = null;
+  try { previewBase = baseEl ? new URL(baseEl.getAttribute('href'), window.location.href) : null; } catch (e4) { previewBase = null; }
+  if (previewBase) {
+    document.addEventListener('click', function (e) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      var node = e.target;
+      var a = node && node.closest ? node.closest('a[href]') : null;
+      if (!a) return;
+      if (a.target && a.target !== '' && a.target !== '_self') return;
+      var href = a.getAttribute('href') || '';
+      if (!href || href.charAt(0) === '#' || /^(javascript:|mailto:|tel:|data:|blob:)/i.test(href)) return;
+      var url;
+      try { url = new URL(href, previewBase.href); } catch (e5) { return; }
+      if (url.origin !== previewBase.origin || url.pathname.indexOf(previewBase.pathname) !== 0) return;
+      if (!/\.html?($|\/)/i.test(url.pathname) && url.pathname.charAt(url.pathname.length - 1) !== '/') return;
+      e.preventDefault();
+      var rel = url.pathname.slice(previewBase.pathname.length);
+      if (!rel) rel = 'index.html';
+      report('navigate', rel + url.search + url.hash);
+    });
+  }
 })();
 </script>`;
 
-function injectShim(html) {
-  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${PREVIEW_SHIM}`);
-  if (/<!doctype[^>]*>/i.test(html)) return html.replace(/<!doctype[^>]*>/i, (m) => `${m}\n${PREVIEW_SHIM}`);
-  return PREVIEW_SHIM + html;
+function escapeAttr(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function previewCsp(req) {
+function previewDirectives(req) {
   const origin = requestOrigin(req);
   return [
     `default-src ${origin} data: blob: 'unsafe-inline'`,
@@ -105,12 +127,30 @@ function previewCsp(req) {
     `font-src ${origin} data:`,
     `media-src ${origin} data: blob:`,
     `connect-src 'none'`,
+    `object-src 'none'`,
+    `frame-src 'none'`,
+    `worker-src 'none'`,
     `form-action 'none'`,
     `base-uri ${origin}`,
+  ];
+}
+
+function previewCsp(req) {
+  return [
+    ...previewDirectives(req),
     `frame-ancestors 'self'`,
     // Unique opaque origin: no cookies, no access to BuilderAI storage.
     `sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock`,
   ].join('; ');
+}
+
+function injectPreviewHead(html, req, project) {
+  const origin = requestOrigin(req);
+  const previewBase = `${origin}/preview/${encodeURIComponent(project.id)}/${encodeURIComponent(project.previewKey)}/`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(previewDirectives(req).join('; '))}">\n<base href="${escapeAttr(previewBase)}">\n${PREVIEW_SHIM}`;
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${head}`);
+  if (/<!doctype[^>]*>/i.test(html)) return html.replace(/<!doctype[^>]*>/i, (m) => `${m}\n${head}`);
+  return head + html;
 }
 
 const PUBLISHED_CSP = [
@@ -152,7 +192,7 @@ function serveProjectFile(req, res, project, files, filePath, { preview }) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   }
   if (isHtml && preview) {
-    return res.send(injectShim(file.content));
+    return res.send(injectPreviewHead(file.content, req, project));
   }
   return res.send(file.content);
 }
