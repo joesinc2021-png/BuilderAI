@@ -26,7 +26,7 @@ function sleep(ms) {
 async function freePort() {
   return new Promise((resolve, reject) => {
     const srv = http.createServer();
-    srv.listen(0, '127.0.0.1', () => {
+    srv.listen(0, () => {
       const { port } = srv.address();
       srv.close(() => resolve(port));
     });
@@ -154,7 +154,7 @@ function startProviderStub() {
   });
 
   return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, calls }));
+    server.listen(0, () => resolve({ server, port: server.address().port, calls }));
   });
 }
 
