@@ -211,7 +211,7 @@ a{color:inherit}
     var message = form.message.value.trim();
     if (!name || !email || !message) { status.textContent = 'Please fill in every field.'; return; }
     if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) { status.textContent = 'Please enter a valid email address.'; return; }
-    var key = 'messages:${'${'}'}';
+    var key = 'siteMessages';
     var store = [];
     try { store = JSON.parse(localStorage.getItem('siteMessages') || '[]'); } catch (err) { store = []; }
     store.push({ name: name, email: email, message: message, at: new Date().toISOString() });
@@ -224,7 +224,7 @@ a{color:inherit}
     files: [
       { path: 'index.html', content: index },
       { path: 'styles.css', content: styles },
-      { path: 'app.js', content: app.replace("'messages:${'${'}'}'", "'messages'") },
+      { path: 'app.js', content: app },
     ],
   };
 }
