@@ -21,6 +21,25 @@ export function maskedAiConfig(user) {
   if (!cfg || !cfg.provider || !cfg.encryptedKey) return { connected: false };
   const def = APP_PROVIDERS[cfg.provider];
   const key = decryptSecret(cfg.encryptedKey);
+  if (!def) {
+    return {
+      connected: false,
+      needsReentry: true,
+      provider: cfg.provider,
+      providerLabel: cfg.label || cfg.provider,
+      error: 'Your saved AI provider is no longer supported. Choose a provider again.',
+    };
+  }
+  if (!key) {
+    return {
+      connected: false,
+      needsReentry: true,
+      provider: cfg.provider,
+      providerLabel: cfg.label || def.label,
+      model: cfg.model || '',
+      error: 'Your saved API key could not be decrypted on this server. Re-enter your key to reconnect.',
+    };
+  }
   return {
     connected: true,
     provider: cfg.provider,

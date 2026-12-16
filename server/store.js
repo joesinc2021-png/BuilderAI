@@ -11,6 +11,7 @@ const emptyState = () => ({
   projects: [],
   passwordResets: [],
   usage: [],
+  aiUsage: [],
   meta: {},
 });
 
@@ -18,7 +19,11 @@ function loadState() {
   try {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(raw);
-    return { ...emptyState(), ...parsed };
+    const merged = { ...emptyState(), ...parsed };
+    for (const key of ['users', 'sessions', 'projects', 'passwordResets', 'usage', 'aiUsage']) {
+      if (!Array.isArray(merged[key])) merged[key] = [];
+    }
+    return merged;
   } catch {
     return emptyState();
   }

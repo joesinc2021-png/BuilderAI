@@ -102,9 +102,14 @@ export function normalizeBaseUrl(baseUrl, provider) {
   return url.toString().replace(/\/+$/, '');
 }
 
-async function httpJson(url, { method = 'GET', headers = {}, body, timeoutMs = 60000, provider = '' } = {}) {
+async function httpJson(url, { method = 'GET', headers = {}, body, timeoutMs = 60000, provider = '', signal } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
   try {
     const res = await fetch(url, {
       method,
@@ -132,6 +137,9 @@ async function httpJson(url, { method = 'GET', headers = {}, body, timeoutMs = 6
   } catch (err) {
     if (err instanceof AiError) throw err;
     if (err.name === 'AbortError') {
+      if (signal?.aborted) {
+        throw new AiError('Generation cancelled.', { status: 499, code: 'cancelled', provider });
+      }
       throw new AiError('The AI provider did not respond in time. Try again or pick a faster model.', {
         status: 504,
         code: 'timeout',
@@ -144,6 +152,7 @@ async function httpJson(url, { method = 'GET', headers = {}, body, timeoutMs = 6
     );
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -234,6 +243,7 @@ export async function chatComplete({
   maxTokens = 12000,
   temperature = 0.5,
   timeoutMs = 180000,
+  signal,
 }) {
   const def = APP_PROVIDERS[provider];
   if (!def) throw new AiError('Unknown AI provider.', { status: 400, code: 'bad_request' });
@@ -248,6 +258,7 @@ export async function chatComplete({
       headers,
       provider,
       timeoutMs,
+      signal,
       body: {
         model,
         max_tokens: Math.min(maxTokens, 16000),
@@ -265,6 +276,7 @@ export async function chatComplete({
       headers,
       provider,
       timeoutMs,
+      signal,
       body: {
         system_instruction: { parts: [{ text: system }] },
         contents: messages.map((m) => ({
@@ -290,7 +302,7 @@ export async function chatComplete({
   };
   let json;
   try {
-    json = await httpJson(`${base}/chat/completions`, { method: 'POST', headers, provider, timeoutMs, body });
+    json = await httpJson(`${base}/chat/completions`, { method: 'POST', headers, provider, timeoutMs, signal, body });
   } catch (err) {
     // Some newer models reject temperature / max_tokens. Retry once with a minimal body.
     if (err instanceof AiError && err.code === 'provider_error' && /temperature|max_tokens|max_completion_tokens|unsupported/i.test(err.message)) {
@@ -299,6 +311,7 @@ export async function chatComplete({
         headers,
         provider,
         timeoutMs,
+        signal,
         body: { model, messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))] },
       });
     } else {

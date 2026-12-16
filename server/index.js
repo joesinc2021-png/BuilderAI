@@ -50,7 +50,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     googleAuth: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
     user: user ? publicUser(user) : null,
-    platformAi: Boolean(process.env.BUILDERAI_AI_KEY || process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY),
+    platformAi: platformAiAvailable(),
   });
 });
 
