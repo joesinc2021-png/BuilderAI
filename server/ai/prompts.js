@@ -14,6 +14,7 @@ RUNTIME CONTRACT (strict — the preview sandbox enforces it):
 5. Persist user data with localStorage / sessionStorage. There is no backend or database, so never fake API calls.
 6. Everything must work immediately on load with a clean, complete, responsive UI. No placeholder text like "Lorem ipsum", no TODO comments, no unfinished links.
 7. Images: generate inline SVG or CSS gradients / shapes. Audio: WebAudio API only.
+8. Never access navigator.serviceWorker in generated code — sandboxed preview frames block service workers and any access raises a browser error. If the project includes a service worker registration, only run it outside preview URLs: if (window.location.pathname.indexOf('/preview/') !== 0 && 'serviceWorker' in navigator) { ... }.
 `;
 
 const TYPE_RULES = {
@@ -39,7 +40,7 @@ const TYPE_RULES = {
 - viewport meta with viewport-fit=cover, safe-area insets, touch targets >= 44px, no horizontal scrolling at 320px.
 - Bottom tab bar navigation with icons (inline SVG), top app bar with screen titles, screen transitions.
 - manifest.webmanifest with name, short_name, start_url ".", display "standalone", theme_color, background_color and SVG/data-URI icons; link it from index.html with <link rel="manifest">. Add <meta name="theme-color"> and apple-touch-icon.
-- Register a small service worker ("sw.js") that caches the app shell for offline use; the registration must be wrapped in try/catch so a blocked SW never breaks the UI.
+- Include a small service worker ("sw.js") that caches the app shell for offline use, but ONLY register it outside preview: guard the registration with if (window.location.pathname.indexOf('/preview/') !== 0 && 'serviceWorker' in navigator) { ... } and wrap it in try/catch. Never read navigator.serviceWorker inside the sandboxed preview.
 - Local storage persistence for user data, pull-to-refresh style feedback, mobile-friendly forms and inputs (inputmode, autocomplete).`,
 };
 
