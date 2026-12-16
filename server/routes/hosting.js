@@ -65,6 +65,27 @@ const PREVIEW_SHIM = `<script>
     try { Object.defineProperty(window, 'localStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.localStorage = new MemoryStorage(); }
     try { Object.defineProperty(window, 'sessionStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.sessionStorage = new MemoryStorage(); }
   }
+  var swUsable = true;
+  try { void navigator.serviceWorker; } catch (e) { swUsable = false; }
+  if (!swUsable) {
+    var swStub = {
+      controller: null,
+      ready: Promise.resolve({ scope: '', active: null }),
+      getRegistration: function () { return Promise.resolve(undefined); },
+      getRegistrations: function () { return Promise.resolve([]); },
+      register: function () { return Promise.reject(new Error('Service workers are unavailable in BuilderAI preview mode.')); },
+      addEventListener: function () {},
+      removeEventListener: function () {},
+    };
+    try {
+      Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get: function () { return swStub; } });
+    } catch (e) {
+      try { Object.defineProperty(navigator, 'serviceWorker', { configurable: true, get: function () { return swStub; } }); } catch (e2) {}
+    }
+    try {
+      Object.defineProperty(window, 'caches', { configurable: true, value: { open: function () { return Promise.resolve({ addAll: function () { return Promise.resolve(); }, add: function () { return Promise.resolve(); }, put: function () { return Promise.resolve(); }, match: function () { return Promise.resolve(undefined); }, keys: function () { return Promise.resolve([]); } }); }, match: function () { return Promise.resolve(undefined); }, has: function () { return Promise.resolve(false); }, delete: function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } } });
+    } catch (e3) {}
+  }
   function report(type, message, lineno) {
     try { parent.postMessage({ source: 'builderai-preview', type: type, message: String(message), lineno: lineno || 0 }, '*'); } catch (e) {}
   }
