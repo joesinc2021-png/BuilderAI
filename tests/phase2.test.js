@@ -353,7 +353,8 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.ok(editedFiles['styles.css'].includes('#4b1d9e'), 'styles updated to purple');
     assert.equal(editedFiles['index.html'], beforeFiles['index.html'], 'unrelated index.html was preserved');
     assert.equal(editedFiles['app.js'], beforeFiles['app.js'], 'unrelated app.js was preserved');
-    assert.ok(editDone.message.conversationId, 'edit appended to the conversation');
+    assert.ok(editDone.conversationId, 'edit appended to the conversation');
+    assert.equal(editDone.message.role, 'assistant');
 
     const lastEditCall = [...stub.calls].reverse().find((c) => c.url.endsWith('/chat/completions') && JSON.stringify(c.body).includes('Change the background to purple'));
     assert.ok(lastEditCall, 'edit request was sent to the configured provider with the user instruction');
