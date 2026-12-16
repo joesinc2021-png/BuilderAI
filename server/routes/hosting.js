@@ -168,6 +168,7 @@ router.get(['/preview/:projectId/:key', '/preview/:projectId/:key/*splat'], (req
 // ------------------------------------------------------------------ published apps
 
 router.get('/p/:slug', (req, res, next) => {
+  if (req.path.endsWith('/')) return next();
   const project = data.projects.find((p) => p.slug === req.params.slug && p.publishedFiles);
   if (!project) return next();
   return res.redirect(302, `/p/${encodeURIComponent(project.slug)}/`);
