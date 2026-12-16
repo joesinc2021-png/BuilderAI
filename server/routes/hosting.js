@@ -103,7 +103,8 @@ const PREVIEW_SHIM = `<script>
       var url;
       try { url = new URL(href, previewBase.href); } catch (e5) { return; }
       if (url.origin !== previewBase.origin || url.pathname.indexOf(previewBase.pathname) !== 0) return;
-      if (!/\.html?($|\/)/i.test(url.pathname) && url.pathname.charAt(url.pathname.length - 1) !== '/') return;
+      var lowerPath = url.pathname.toLowerCase();
+      if (lowerPath.charAt(lowerPath.length - 1) !== '/' && !lowerPath.endsWith('.html') && !lowerPath.endsWith('.htm')) return;
       e.preventDefault();
       var rel = url.pathname.slice(previewBase.pathname.length);
       if (!rel) rel = 'index.html';
