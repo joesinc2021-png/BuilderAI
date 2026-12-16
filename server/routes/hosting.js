@@ -201,6 +201,81 @@ const FILE_EXT = new Set(['html', 'htm', 'css', 'js', 'mjs', 'json', 'webmanifes
 
 // ------------------------------------------------------------------ preview
 
+function previewFrameDocument(basePath, start) {
+  const json = (value) => JSON.stringify(value).replace(/</g, () => '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Preview</title>
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff}iframe{display:block;width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<iframe id="preview" title="Generated application preview" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"></iframe>
+<script>
+(function () {
+  var basePath = ${json(basePath)};
+  var start = ${json(start)};
+  var frame = document.getElementById('preview');
+  var seq = 0;
+  function cleanRelative(raw) {
+    var clean = String(raw || '').split('#')[0].replace(/^\\/+/, '');
+    if (!clean || clean.length > 240 || clean.indexOf('..') !== -1 || clean.indexOf('\\\\') !== -1 || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return '';
+    return clean;
+  }
+  function notifyError(message) {
+    try { window.parent.postMessage({ source: 'builderai-preview', type: 'runtime-error', message: String(message || 'Preview error'), lineno: 0 }, location.origin); } catch (e) {}
+  }
+  function load(rel) {
+    var id = ++seq;
+    fetch(location.origin + basePath + rel, { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('Preview request failed (' + res.status + ').');
+        return res.text();
+      })
+      .then(function (html) {
+        if (id !== seq) return;
+        if (!/<meta[^>]+http-equiv=["']?Content-Security-Policy/i.test(html)) throw new Error('Preview security policy is missing.');
+        frame.src = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+      })
+      .catch(function (err) { if (id === seq) notifyError('Could not load preview: ' + ((err && err.message) || 'unknown error')); });
+  }
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== frame.contentWindow) return;
+    var d = ev.data;
+    if (!d || typeof d !== 'object' || d.source !== 'builderai-preview') return;
+    if (d.type === 'navigate') {
+      var rel = cleanRelative(d.message);
+      if (rel) load(rel);
+      return;
+    }
+    try { window.parent.postMessage(d, location.origin); } catch (e) {}
+  });
+  load(start);
+})();
+</script>
+</body>
+</html>`;
+}
+
+router.get(['/preview-frame/:projectId/:key', '/preview-frame/:projectId/:key/*splat'], (req, res) => {
+  const project = data.projects.find((p) => p.id === req.params.projectId);
+  if (!project || !project.previewKey || project.previewKey !== req.params.key) {
+    return res.status(404).type('text/plain').send('Preview not found.');
+  }
+  const splat = req.params.splat;
+  const requested = (Array.isArray(splat) ? splat.join('/') : splat || '').replace(/^\/+/, '');
+  const start = requested && isSafePath(requested) ? requested : 'index.html';
+  const basePath = `/preview/${encodeURIComponent(project.id)}/${encodeURIComponent(project.previewKey)}/`;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  return res.send(previewFrameDocument(basePath, start));
+});
+
 router.get(['/preview/:projectId/:key', '/preview/:projectId/:key/*splat'], (req, res) => {
   const project = data.projects.find((p) => p.id === req.params.projectId);
   if (!project || !project.previewKey || project.previewKey !== req.params.key) {

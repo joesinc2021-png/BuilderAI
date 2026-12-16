@@ -77,7 +77,6 @@ export default function Editor({ projectId }) {
   const [device, setDevice] = useState('desktop');
   const [nonce, setNonce] = useState(1);
   const [previewPath, setPreviewPath] = useState('index.html');
-  const [previewDataUrl, setPreviewDataUrl] = useState('');
 
   // layout
   const [chatOpen, setChatOpen] = useState(true);
@@ -528,43 +527,9 @@ export default function Editor({ projectId }) {
 
   // ----------------------------------------------------------------- preview
   const previewBase = projectMeta?.previewUrl ? projectMeta.previewUrl.replace(/index\.html(?:\?.*)?$/, '') : '';
-  const previewSrc = previewBase ? `${previewBase}${previewPath}${previewPath.includes('?') ? '&' : '?'}v=${nonce}` : '';
-
-  useEffect(() => {
-    if (!previewSrc) {
-      setPreviewDataUrl('');
-      return undefined;
-    }
-    let cancelled = false;
-    const controller = new AbortController();
-    fetch(previewSrc, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Preview request failed (${res.status}).`);
-        return res.text();
-      })
-      .then((html) => {
-        if (cancelled) return;
-        if (!/<meta[^>]+http-equiv=["']?Content-Security-Policy/i.test(html)) {
-          throw new Error('Preview security policy is missing.');
-        }
-        // A data URL keeps the preview document opaque even with the sandbox's
-        // allow-same-origin token, so it cannot read this parent application.
-        setPreviewDataUrl(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-      })
-      .catch((err) => {
-        if (cancelled || err?.name === 'AbortError') return;
-        setPreviewDataUrl('');
-        setPreviewIssues((list) => {
-          const message = `Could not load preview: ${err?.message || 'unknown error'}`;
-          if (list.some((x) => x.message === message)) return list;
-          return [...list.slice(-7), { message, lineno: 0 }];
-        });
-      });
-    return () => {
-      cancelled = true;
-      controller.abort();
-    };
-  }, [previewSrc]);
+  const rawPreviewSrc = previewBase ? `${previewBase}${previewPath}${previewPath.includes('?') ? '&' : '?'}v=${nonce}` : '';
+  const previewFrameBase = previewBase ? previewBase.replace(/\/preview\//, '/preview-frame/') : '';
+  const previewSrc = previewFrameBase ? `${previewFrameBase}${previewPath}${previewPath.includes('?') ? '&' : '?'}v=${nonce}` : '';
 
   useEffect(() => {
     const onMessage = (ev) => {
@@ -598,8 +563,8 @@ export default function Editor({ projectId }) {
   };
 
   const openPreviewTab = () => {
-    if (!previewSrc) return;
-    window.open(previewSrc, '_blank', 'noopener,noreferrer');
+    if (!rawPreviewSrc) return;
+    window.open(rawPreviewSrc, '_blank', 'noopener,noreferrer');
   };
 
   // ------------------------------------------------------------ issue list
@@ -1031,13 +996,13 @@ export default function Editor({ projectId }) {
           </div>
 
           <div className="preview-stage" style={device === 'desktop' ? { alignItems: 'stretch' } : undefined}>
-            {previewDataUrl ? (
+            {previewSrc ? (
               <div className={`device-frame device-${device}`}>
                 <iframe
                   key={`${nonce}-${previewPath}`}
-                  src={previewDataUrl}
+                  src={previewSrc}
                   title="Generated application preview"
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"
                 />
               </div>
             ) : (
