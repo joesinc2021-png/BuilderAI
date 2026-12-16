@@ -1504,11 +1504,11 @@ self.addEventListener('fetch', function (event) {
       showScreen('home');
     });
 
-    if ('serviceWorker' in navigator) {
-      try {
+    try {
+      if (navigator.serviceWorker) {
         navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache unavailable */ });
-      } catch (e) { /* ignore */ }
-    }
+      }
+    } catch (e) { /* sandboxed preview frames cannot use service workers */ }
 
     render();
     showScreen('home');
