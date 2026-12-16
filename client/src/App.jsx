@@ -14,6 +14,7 @@ import Docs from './pages/Docs.jsx';
 import Account from './pages/Account.jsx';
 import NewProject from './pages/NewProject.jsx';
 import Editor from './pages/Editor.jsx';
+import Legal from './pages/Legal.jsx';
 
 const AuthContext = createContext(null);
 
@@ -127,6 +128,7 @@ function Routes() {
   }
   if (path === '/forgot') return <ForgotPassword />;
   if (path === '/reset') return <ResetPassword />;
+  if (path === '/legal') return <Legal />;
 
   if (path === '/app' || path === '/home') return <Redirect to="/dashboard" />;
   if (path === '/settings' || path === '/ai') return <Redirect to="/ai-settings" />;
