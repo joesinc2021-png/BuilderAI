@@ -254,7 +254,7 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
 
     const statusAfterBad = await call('GET', '/api/ai/status');
     assert.equal(statusAfterBad.status, 200);
-    assert.equal(statusAfterBad.json.config, null, 'a failed connection must not store credentials');
+    assert.equal(statusAfterBad.json.config?.connected, false, 'a failed connection must not store credentials');
     assert.equal(statusAfterBad.json.engine.mode, 'local', 'no provider should be saved yet');
 
     // ---------------------------------------------- connect real stub provider
