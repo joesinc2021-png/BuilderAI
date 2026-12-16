@@ -334,6 +334,8 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     const previewCsp = previewRes.headers.get('content-security-policy') || '';
     assert.match(previewCsp, /sandbox/, 'preview runs in a sandboxed context');
     assert.match(previewCsp, /connect-src 'none'/, 'preview blocks network access from generated apps');
+    assert.ok(previewHtml.includes("defineProperty(Navigator.prototype, 'serviceWorker'"), 'preview installs the service-worker stub directly');
+    assert.ok(!previewHtml.includes('void navigator.serviceWorker'), 'preview never touches the blocked native serviceWorker accessor');
 
     // ------------------------------------------------ 4. conversational edit
     const websiteId = websiteDone.projectId;
