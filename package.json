@@ -1,0 +1,22 @@
+{
+  "name": "builderai",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "BuilderAI — AI-powered application development platform. Describe an idea, get a working website, browser game or mobile app.",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "client"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace client",
+    "start": "node server/index.js",
+    "dev:server": "node server/index.js",
+    "dev:client": "npm run dev --workspace client"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
