@@ -402,6 +402,19 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.ok(editMessages.some((m) => m.role === 'assistant' && m.content.includes('purple')));
     assert.ok(!afterEdit.text.includes(STUB_KEY), 'project responses never expose the provider key');
 
+    // Phase 3: clearing the conversation persists and leaves project files intact.
+    const cleared = await call('POST', `/api/projects/${websiteId}/conversations/clear`, {
+      conversationId: editDone.conversationId,
+    });
+    assert.equal(cleared.status, 200, cleared.text);
+    assert.equal(cleared.json.conversation.messages.length, 0, 'cleared conversation has no messages');
+    assert.deepEqual(cleared.json.conversation.messages, []);
+    const afterClear = await call('GET', `/api/projects/${websiteId}`);
+    assert.equal(afterClear.status, 200);
+    assert.equal(afterClear.json.project.conversations.reduce((n, c) => n + c.messages.length, 0), 0, 'conversation clear persisted');
+    const afterClearFiles = Object.fromEntries(afterClear.json.project.files.map((f) => [f.path, f.content]));
+    assert.ok(afterClearFiles['styles.css'].includes('#4b1d9e'), 'clearing conversation preserves project files');
+
     // ------------------------------------------------ 5. file management + version restore
     const filesForSave = [
       { path: 'index.html', content: editedFiles['index.html'] },

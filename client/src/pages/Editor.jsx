@@ -86,6 +86,8 @@ export default function Editor({ projectId }) {
   const [rightTab, setRightTab] = useState('code'); // 'code' | 'info'
   const [fileAction, setFileAction] = useState(null); // null | 'new' | 'rename'
   const [fileActionValue, setFileActionValue] = useState('');
+  const [collapsedDirs, setCollapsedDirs] = useState(() => new Set());
+  const [clearing, setClearing] = useState(false);
 
   // drawers / modals
   const [drawer, setDrawer] = useState(null); // null | 'settings' | 'versions'
@@ -300,18 +302,48 @@ export default function Editor({ projectId }) {
   };
 
   const fileTree = useMemo(() => {
-    const groups = new Map();
+    const root = { dirs: new Map(), files: [] };
     for (const f of files) {
-      const i = f.path.lastIndexOf('/');
-      const dir = i >= 0 ? f.path.slice(0, i) : '';
-      const leaf = i >= 0 ? f.path.slice(i + 1) : f.path;
-      if (!groups.has(dir)) groups.set(dir, []);
-      groups.get(dir).push({ ...f, leaf });
+      const parts = f.path.split('/');
+      const leaf = parts.pop();
+      let node = root;
+      let dirPath = '';
+      for (const part of parts) {
+        dirPath = dirPath ? `${dirPath}/${part}` : part;
+        if (!node.dirs.has(part)) node.dirs.set(part, { name: part, path: dirPath, dirs: new Map(), files: [] });
+        node = node.dirs.get(part);
+      }
+      node.files.push({ ...f, leaf });
     }
-    return [...groups.entries()]
-      .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)))
-      .map(([dir, items]) => ({ dir, items: items.sort((a, b) => a.leaf.localeCompare(b.leaf)) }));
-  }, [files]);
+    const rows = [];
+    const walk = (node, depth) => {
+      const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
+      for (const dir of dirs) {
+        const collapsed = collapsedDirs.has(dir.path);
+        rows.push({ type: 'dir', path: dir.path, name: dir.name, depth, collapsed, count: countFiles(dir) });
+        if (!collapsed) walk(dir, depth + 1);
+      }
+      for (const f of [...node.files].sort((a, b) => a.leaf.localeCompare(b.leaf))) {
+        rows.push({ type: 'file', ...f, depth });
+      }
+    };
+    const countFiles = (dir) => {
+      let total = dir.files.length;
+      for (const child of dir.dirs.values()) total += countFiles(child);
+      return total;
+    };
+    walk(root, 0);
+    return rows;
+  }, [files, collapsedDirs]);
+
+  const toggleDir = (dirPath) => {
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev);
+      if (next.has(dirPath)) next.delete(dirPath);
+      else next.add(dirPath);
+      return next;
+    });
+  };
 
   const undo = () => {
     const h = histRef.current;
@@ -431,8 +463,9 @@ export default function Editor({ projectId }) {
     }
   };
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (overrideText) => {
+    const fromRetry = typeof overrideText === 'string';
+    const text = (fromRetry ? overrideText : draft).trim();
     if (busy || !text) return;
     if (text.length < 3) {
       toast('Describe the change you want to make.', 'err');
@@ -440,7 +473,7 @@ export default function Editor({ projectId }) {
     }
     if (dirty && !(await saveFiles({ silent: true }))) return;
 
-    setDraft('');
+    if (!fromRetry) setDraft('');
     setBusy(true);
     setStage({ label: 'Understanding your request…' });
     const convKey = activeConv?.id || activeConvId || 'pending';
@@ -502,6 +535,37 @@ export default function Editor({ projectId }) {
     }
     setBusy(false);
     setStage(null);
+  };
+
+  const retryAt = (index) => {
+    if (busy) return;
+    const list = activeConv?.messages || [];
+    for (let i = index - 1; i >= 0; i--) {
+      if (list[i]?.role === 'user' && list[i].content) {
+        send(list[i].content);
+        return;
+      }
+    }
+    toast('Could not find the prompt to retry.', 'err');
+  };
+
+  const clearConversation = async () => {
+    if (busy || clearing || !activeConv) return;
+    if (!window.confirm('Clear all messages in this conversation? Your project files will stay unchanged.')) return;
+    setClearing(true);
+    try {
+      const res = await api(`/api/projects/${projectId}/conversations/clear`, {
+        method: 'POST',
+        body: { conversationId: activeConv.id },
+      });
+      if (Array.isArray(res.conversations)) setConversations(res.conversations);
+      setActiveConvId(res.conversation?.id || activeConv.id);
+      toast('Conversation cleared. Your project files were not changed.', 'ok');
+    } catch (err) {
+      toast(err?.message || 'Could not clear the conversation.', 'err');
+    } finally {
+      setClearing(false);
+    }
   };
 
   const stop = () => {
@@ -839,7 +903,7 @@ export default function Editor({ projectId }) {
                     aria-label="Switch conversation"
                     value={activeConv?.id || ''}
                     onChange={(e) => setActiveConvId(e.target.value)}
-                    style={{ width: 118, padding: '4px 8px', fontSize: 12, height: 28 }}
+                    style={{ width: 104, padding: '4px 8px', fontSize: 12, height: 28 }}
                   >
                     {conversations.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -847,6 +911,19 @@ export default function Editor({ projectId }) {
                       </option>
                     ))}
                   </select>
+                )}
+                {activeConv && messages.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={clearConversation}
+                    disabled={busy || clearing}
+                    title="Clear conversation messages"
+                    aria-label="Clear conversation"
+                    style={{ paddingInline: 6, fontSize: 12 }}
+                  >
+                    {clearing ? 'Clearing…' : 'Clear'}
+                  </button>
                 )}
                 <button type="button" className="btn btn-sm btn-ghost" onClick={newConversation} disabled={busy} title="New conversation" aria-label="New conversation">
                   <Icon name="plus" size={15} />
@@ -887,6 +964,20 @@ export default function Editor({ projectId }) {
                             <li key={j}>{typeof d === 'string' ? d : d?.message || JSON.stringify(d)}</li>
                           ))}
                         </ul>
+                      )}
+                      {m.error && (
+                        <div className="row wrap" style={{ gap: 6, marginTop: 9 }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => retryAt(i)}
+                            disabled={busy}
+                            title="Retry this request"
+                            aria-label="Retry failed request"
+                          >
+                            <Icon name="refresh" size={13} /> Retry
+                          </button>
+                        </div>
                       )}
                       {Array.isArray(m.changed) && m.changed.length > 0 && (
                         <ul className="changed-list" aria-label="Changed files">
@@ -947,7 +1038,7 @@ export default function Editor({ projectId }) {
                       Stop
                     </button>
                   ) : (
-                    <button type="button" className="btn btn-primary btn-sm" onClick={send} disabled={!draft.trim()}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => send()} disabled={!draft.trim()}>
                       <Icon name="send" size={14} /> Send
                     </button>
                   )}
@@ -994,6 +1085,30 @@ export default function Editor({ projectId }) {
               <Icon name="external" size={15} />
             </button>
           </div>
+
+          {previewIssues.length > 0 && (
+            <div className="preview-issues" role="alert" aria-label="Preview errors">
+              <div className="row-between" style={{ gap: 8 }}>
+                <strong>Preview reported {previewIssues.length} error{previewIssues.length === 1 ? '' : 's'}</strong>
+                <div className="row" style={{ gap: 4 }}>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={reloadPreview} style={{ paddingInline: 7 }}>
+                    Reload
+                  </button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPreviewIssues([])} style={{ paddingInline: 7 }}>
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+              <ul>
+                {previewIssues.slice(-4).map((p, idx) => (
+                  <li key={idx}>
+                    {p.message}
+                    {p.lineno ? ` (line ${p.lineno})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div className="preview-stage" style={device === 'desktop' ? { alignItems: 'stretch' } : undefined}>
             {previewSrc ? (
@@ -1075,33 +1190,48 @@ export default function Editor({ projectId }) {
                     </form>
                   )}
                   <div className="file-tree" role="tree" aria-label="Project files">
-                    {fileTree.map((group) => (
-                      <div key={group.dir || '__root'} className="file-group">
-                        {group.dir && <div className="file-folder">{group.dir}/</div>}
-                        {group.items.map((f) => (
-                          <div key={f.path} className={`file-row ${f.path === activePath ? 'active' : ''}`}>
-                            <button
-                              type="button"
-                              role="treeitem"
-                              aria-selected={f.path === activePath}
-                              className="file-link"
-                              onClick={() => setActivePath(f.path)}
-                              title={f.path}
-                            >
-                              <Icon name="code" size={13} />
-                              <span className="file-leaf">{f.leaf}</span>
-                              {dirtyMap.has(f.path) && <span className="dot" title="Unsaved changes" />}
-                            </button>
-                            {f.path === activePath && (
-                              <span className="file-row-actions">
-                                <button type="button" className="file-mini" onClick={() => startRename(f.path)} title="Rename file">Rename</button>
-                                <button type="button" className="file-mini file-mini-danger" onClick={() => deleteFile(f.path)} title="Delete file">Delete</button>
-                              </span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    ))}
+                    {fileTree.map((row) => {
+                      if (row.type === 'dir') {
+                        return (
+                          <button
+                            key={`dir:${row.path}`}
+                            type="button"
+                            className="file-folder"
+                            style={{ paddingLeft: 8 + row.depth * 14 }}
+                            onClick={() => toggleDir(row.path)}
+                            aria-expanded={!row.collapsed}
+                            title={`${row.collapsed ? 'Expand' : 'Collapse'} ${row.path}/`}
+                          >
+                            <span aria-hidden="true" style={{ width: 10 }}>{row.collapsed ? '▸' : '▾'}</span>
+                            <span className="file-leaf">{row.name}/</span>
+                            <span style={{ marginLeft: 'auto', opacity: 0.65 }}>{row.count}</span>
+                          </button>
+                        );
+                      }
+                      const f = row;
+                      return (
+                        <div key={f.path} className={`file-row ${f.path === activePath ? 'active' : ''}`} style={{ marginLeft: row.depth * 14 }}>
+                          <button
+                            type="button"
+                            role="treeitem"
+                            aria-selected={f.path === activePath}
+                            className="file-link"
+                            onClick={() => openFile(f.path)}
+                            title={f.path}
+                          >
+                            <Icon name="code" size={13} />
+                            <span className="file-leaf">{f.leaf}</span>
+                            {dirtyMap.has(f.path) && <span className="dot" title="Unsaved changes" />}
+                          </button>
+                          {f.path === activePath && (
+                            <span className="file-row-actions">
+                              <button type="button" className="file-mini" onClick={() => startRename(f.path)} title="Rename file">Rename</button>
+                              <button type="button" className="file-mini file-mini-danger" onClick={() => deleteFile(f.path)} title="Delete file">Delete</button>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <div className="code-editor">

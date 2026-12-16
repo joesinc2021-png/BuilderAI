@@ -580,6 +580,33 @@ router.post('/:id/conversations', requireAuth, (req, res) => {
   });
 });
 
+router.post('/:id/conversations/clear', requireAuth, (req, res) => {
+  const project = findOwnedProject(req);
+  if (!project) return res.status(404).json({ error: 'Project not found.' });
+  project.conversations = project.conversations || [];
+  const requestedId = req.body?.conversationId;
+  const conv = requestedId
+    ? project.conversations.find((c) => c.id === requestedId)
+    : project.conversations[0];
+  if (!conv) {
+    return res.json({ conversation: null, conversations: [] });
+  }
+  conv.messages = [];
+  conv.title = 'New conversation';
+  conv.updatedAt = Date.now();
+  persist();
+  res.json({
+    conversation: conv,
+    conversations: project.conversations.map((c) => ({
+      id: c.id,
+      title: c.title,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      messages: c.messages,
+    })),
+  });
+});
+
 router.post('/:id/chat', requireAuth, async (req, res) => {
   const project = findOwnedProject(req);
   if (!project) return res.status(404).json({ error: 'Project not found.' });
