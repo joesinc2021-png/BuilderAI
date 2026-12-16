@@ -1626,7 +1626,9 @@ export function localEdit({ files, message }) {
   }
   return {
     supported: true,
-    message: (note ? note + ' ' : '') + 'Applied by the Local Starter Engine (no AI provider connected).',
+    message:
+      (note ? note + ' ' : '') +
+      'Applied by the Local Starter Engine (no AI provider connected). The Local Starter Engine handles colour, spacing, naming and simple section edits — connect an AI provider in AI Settings for deeper changes.',
     files: next,
     deleted: [],
   };
