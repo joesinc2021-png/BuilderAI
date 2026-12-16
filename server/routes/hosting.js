@@ -1,0 +1,184 @@
+import express from 'express';
+import { data } from '../store.js';
+import { isSafePath } from '../ai/validate.js';
+
+const router = express.Router();
+
+const MIME = {
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  mjs: 'text/javascript; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  webmanifest: 'application/manifest+json; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  ico: 'image/x-icon',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  mp4: 'video/mp4',
+};
+
+function mimeFor(path) {
+  const ext = path.split('.').pop().toLowerCase();
+  return MIME[ext] || 'application/octet-stream';
+}
+
+function findFile(files, filePath) {
+  if (!files) return null;
+  const clean = filePath.replace(/^\/+/, '');
+  return files.find((f) => f.path === clean) || null;
+}
+
+function requestOrigin(req) {
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
+  return `${proto}://${String(host).split(',')[0].trim()}`;
+}
+
+/**
+ * Preview documents run in an opaque origin (the iframe keeps its sandbox
+ * attribute), so access to window.localStorage throws. Generated apps expect
+ * localStorage to work, so a small in-memory shim is injected before app code.
+ */
+const PREVIEW_SHIM = `<script>
+(function () {
+  function MemoryStorage() {
+    var store = {};
+    this.getItem = function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; };
+    this.setItem = function (k, v) { store[String(k)] = String(v); };
+    this.removeItem = function (k) { delete store[String(k)]; };
+    this.clear = function () { store = {}; };
+    this.key = function (i) { var keys = Object.keys(store); return i >= 0 && i < keys.length ? keys[i] : null; };
+    Object.defineProperty(this, 'length', { get: function () { return Object.keys(store).length; } });
+  }
+  var usable = false;
+  try { window.localStorage.getItem('__builderai_probe__'); usable = true; } catch (e) { usable = false; }
+  if (!usable) {
+    try { Object.defineProperty(window, 'localStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.localStorage = new MemoryStorage(); }
+    try { Object.defineProperty(window, 'sessionStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.sessionStorage = new MemoryStorage(); }
+  }
+  function report(type, message, lineno) {
+    try { parent.postMessage({ source: 'builderai-preview', type: type, message: String(message), lineno: lineno || 0 }, '*'); } catch (e) {}
+  }
+  window.addEventListener('error', function (e) {
+    if (e && e.message) report('runtime-error', e.message, e.lineno);
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    report('runtime-error', (r && r.message) || String(r || 'Unhandled promise rejection'), 0);
+  });
+  var origLog = console.error.bind(console);
+  console.error = function () {
+    try { report('console-error', Array.prototype.map.call(arguments, String).join(' '), 0); } catch (e) {}
+    origLog.apply(null, arguments);
+  };
+})();
+</script>`;
+
+function injectShim(html) {
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head[^>]*>/i, (m) => `${m}\n${PREVIEW_SHIM}`);
+  if (/<!doctype[^>]*>/i.test(html)) return html.replace(/<!doctype[^>]*>/i, (m) => `${m}\n${PREVIEW_SHIM}`);
+  return PREVIEW_SHIM + html;
+}
+
+function previewCsp(req) {
+  const origin = requestOrigin(req);
+  return [
+    `default-src ${origin} data: blob: 'unsafe-inline'`,
+    `script-src ${origin} data: blob: 'unsafe-inline' 'unsafe-eval'`,
+    `style-src ${origin} data: blob: 'unsafe-inline'`,
+    `img-src ${origin} data: blob:`,
+    `font-src ${origin} data:`,
+    `media-src ${origin} data: blob:`,
+    `connect-src 'none'`,
+    `form-action 'none'`,
+    `base-uri ${origin}`,
+    `frame-ancestors 'self'`,
+    // Unique opaque origin: no cookies, no access to BuilderAI storage.
+    `sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock`,
+  ].join('; ');
+}
+
+const PUBLISHED_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "frame-src 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+function serveProjectFile(req, res, project, files, filePath, { preview }) {
+  let clean = String(filePath || '').replace(/^\/+/, '');
+  if (!clean) clean = 'index.html';
+  if (!isSafePath(clean)) return res.status(400).type('text/plain').send('Invalid file path.');
+  let file = findFile(files, clean);
+  if (!file && !/\.[a-z0-9]+$/i.test(clean)) file = findFile(files, `${clean}/index.html`);
+  if (!file && clean.endsWith('/')) file = findFile(files, `${clean}index.html`);
+  if (!file && (!FILE_EXT.has(clean.split('.').pop()?.toLowerCase() || ''))) file = findFile(files, 'index.html');
+  if (!file) return res.status(404).type('text/plain').send('Not found.');
+
+  const isHtml = /\.html?$/i.test(file.path);
+  res.setHeader('Content-Type', mimeFor(file.path));
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (preview) {
+    res.setHeader('Content-Security-Policy', previewCsp(req));
+    res.setHeader('Referrer-Policy', 'no-referrer');
+  } else {
+    res.setHeader('Content-Security-Policy', PUBLISHED_CSP);
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  }
+  if (isHtml && preview) {
+    return res.send(injectShim(file.content));
+  }
+  return res.send(file.content);
+}
+
+const FILE_EXT = new Set(['html', 'htm', 'css', 'js', 'mjs', 'json', 'webmanifest', 'txt', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'mp3', 'wav', 'ogg', 'mp4']);
+
+// ------------------------------------------------------------------ preview
+
+router.get(['/preview/:projectId/:key', '/preview/:projectId/:key/*splat'], (req, res) => {
+  const project = data.projects.find((p) => p.id === req.params.projectId);
+  if (!project || !project.previewKey || project.previewKey !== req.params.key) {
+    return res.status(404).type('text/plain').send('Preview not found.');
+  }
+  const splat = req.params.splat;
+  const filePath = Array.isArray(splat) ? splat.join('/') : splat || '';
+  return serveProjectFile(req, res, project, project.files, filePath, { preview: true });
+});
+
+// ------------------------------------------------------------------ published apps
+
+router.get('/p/:slug', (req, res, next) => {
+  const project = data.projects.find((p) => p.slug === req.params.slug && p.publishedFiles);
+  if (!project) return next();
+  return res.redirect(302, `/p/${encodeURIComponent(project.slug)}/`);
+});
+
+router.get(['/p/:slug/', '/p/:slug/*splat'], (req, res) => {
+  const project = data.projects.find((p) => p.slug === req.params.slug && p.publishedFiles);
+  if (!project) return res.status(404).type('text/plain').send('This app has not been published.');
+  const splat = req.params.splat;
+  const filePath = Array.isArray(splat) ? splat.join('/') : splat || '';
+  return serveProjectFile(req, res, project, project.publishedFiles, filePath, { preview: false });
+});
+
+export default router;
