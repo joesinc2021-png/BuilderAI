@@ -270,7 +270,7 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     const statusConnected = await call('GET', '/api/ai/status');
     assert.equal(statusConnected.json.engine.mode, 'byok');
     assert.ok(!statusConnected.text.includes(STUB_KEY), 'status response must not expose the API key');
-    assert.ok(statusConnected.json.config.maskedKey && !statusConnected.json.config.encryptedKey, 'config is masked server-side');
+    assert.ok(statusConnected.json.config.keyMasked && !statusConnected.json.config.encryptedKey, 'config is masked server-side');
 
     // Stored at rest encrypted, never plaintext.
     await sleep(300);
