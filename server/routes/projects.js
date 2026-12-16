@@ -353,13 +353,20 @@ router.post('/generate', requireAuth, async (req, res) => {
   }
 
   const engine = resolveEngine(req.user);
-  if (engine.mode !== 'local') {
+  if (engine.mode === 'invalid') {
+    return res.status(400).json({ error: engine.problem, code: 'invalid_config' });
+  }
+  if (engine.mode === 'platform') {
     const quota = checkAiQuota(req.user);
     if (!quota.ok) return res.status(429).json({ error: quota.message, code: 'quota' });
   }
 
   sseStart(res);
   let finished = false;
+  const abort = new AbortController();
+  res.on('close', () => {
+    if (!finished) abort.abort();
+  });
   // Heartbeat keeps proxies from closing long generations.
   const heartbeat = setInterval(() => {
     if (!res.writableEnded) {
@@ -379,6 +386,7 @@ router.post('/generate', requireAuth, async (req, res) => {
       prompt,
       settings,
       onProgress: (ev) => sseSend(res, { type: 'progress', ...ev }),
+      signal: abort.signal,
     });
 
     if (!result.ok) {
@@ -423,6 +431,7 @@ router.post('/generate', requireAuth, async (req, res) => {
     });
     cleanup();
   } catch (err) {
+    finished = true;
     const normalized = err instanceof AiError ? err : normalizeEngineError(err, engine);
     sseSend(res, {
       type: 'error',
@@ -579,12 +588,20 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
   if (message.length > 2000) return res.status(400).json({ error: 'That message is too long. Keep it under 2000 characters.' });
 
   const engine = resolveEngine(req.user);
-  if (engine.mode !== 'local') {
+  if (engine.mode === 'invalid') {
+    return res.status(400).json({ error: engine.problem, code: 'invalid_config' });
+  }
+  if (engine.mode === 'platform') {
     const quota = checkAiQuota(req.user);
     if (!quota.ok) return res.status(429).json({ error: quota.message, code: 'quota' });
   }
 
   sseStart(res);
+  let finished = false;
+  const abort = new AbortController();
+  res.on('close', () => {
+    if (!finished) abort.abort();
+  });
   const heartbeat = setInterval(() => {
     if (!res.writableEnded) {
       try { res.write(': ping\n\n'); } catch { /* closed */ }
@@ -608,6 +625,7 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
       project,
       message,
       onProgress: (ev) => sseSend(res, { type: 'progress', ...ev }),
+      signal: abort.signal,
     });
 
     if (!result.ok) {
@@ -621,6 +639,7 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
       };
       pushMessage(conv, assistantMsg);
       persist();
+      finished = true;
       sseSend(res, {
         type: 'error',
         error: result.error?.message || 'The change could not be applied.',
@@ -655,8 +674,10 @@ router.post('/:id/chat', requireAuth, async (req, res) => {
       versions: project.versions.map((v) => ({ id: v.id, n: v.n, label: v.label, message: v.message, createdAt: v.createdAt, fileCount: v.files.length })),
       engine: result.engine,
     });
+    finished = true;
     cleanup();
   } catch (err) {
+    finished = true;
     const normalized = err instanceof AiError ? err : normalizeEngineError(err, engine);
     const assistantMsg = {
       role: 'assistant',
