@@ -83,6 +83,8 @@ export default function Editor({ projectId }) {
   const [chatWidth, setChatWidth] = useState(356);
   const [codeWidth, setCodeWidth] = useState(480);
   const [rightTab, setRightTab] = useState('code'); // 'code' | 'info'
+  const [fileAction, setFileAction] = useState(null); // null | 'new' | 'rename'
+  const [fileActionValue, setFileActionValue] = useState('');
 
   // drawers / modals
   const [drawer, setDrawer] = useState(null); // null | 'settings' | 'versions'
@@ -156,9 +158,14 @@ export default function Editor({ projectId }) {
   // ------------------------------------------------------------------ dirty
   const dirtyMap = useMemo(() => {
     const savedByPath = new Map(savedFiles.map((f) => [f.path, f.content]));
+    const currentByPath = new Map(files.map((f) => [f.path, f.content]));
     const set = new Set();
     for (const f of files) {
       if (savedByPath.get(f.path) !== f.content) set.add(f.path);
+    }
+    // Deletions also count as unsaved changes until the server confirms them.
+    for (const f of savedFiles) {
+      if (!currentByPath.has(f.path)) set.add(f.path);
     }
     return set;
   }, [files, savedFiles]);
@@ -200,6 +207,109 @@ export default function Editor({ projectId }) {
     if (!saved || saved.content === activeFile.content) return;
     editFile(activeFile.path, saved.content);
   };
+
+  const applyFilesChange = (next) => {
+    const h = histRef.current;
+    h.past.push(filesRef.current);
+    if (h.past.length > 80) h.past.shift();
+    h.future = [];
+    h.lastPush = 0;
+    filesRef.current = next;
+    setFiles(next);
+    setHistTick((t) => t + 1);
+  };
+
+  const cleanFilePath = (raw) => String(raw || '').trim().replace(/^\.\//, '');
+  const isValidFilePath = (p) => p.length > 0 && p.length <= 160 && /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(p) && !p.includes('..');
+
+  const starterFor = (path) => {
+    const ext = path.split('.').pop()?.toLowerCase();
+    if (ext === 'html' || ext === 'htm') {
+      return '<!DOCTYPE html>\n<html lang="en">\n<head>\n  <meta charset="UTF-8" />\n  <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n  <title>New page</title>\n</head>\n<body>\n\n</body>\n</html>\n';
+    }
+    if (ext === 'css') return '/* New stylesheet */\n';
+    if (ext === 'js' || ext === 'mjs') return '// New script\n';
+    if (ext === 'json' || ext === 'webmanifest') return '{}\n';
+    return 'New file\n';
+  };
+
+  const createFile = (rawPath) => {
+    const path = cleanFilePath(rawPath);
+    if (!isValidFilePath(path)) {
+      toast('Use a file name like about.html or assets/app.js (letters, numbers, ., _ and - only).', 'err');
+      return;
+    }
+    if (filesRef.current.some((f) => f.path === path)) {
+      toast('A file with that name already exists.', 'err');
+      return;
+    }
+    if (filesRef.current.length >= 24) {
+      toast('Projects can hold at most 24 files.', 'err');
+      return;
+    }
+    const next = [...filesRef.current, { path, content: starterFor(path) }].sort((a, b) => a.path.localeCompare(b.path));
+    applyFilesChange(next);
+    setActivePath(path);
+    setFileAction(null);
+    setFileActionValue('');
+    toast('File created. Save changes to keep it.', 'ok');
+  };
+
+  const startRename = (path) => {
+    setFileAction('rename');
+    setFileActionValue(path);
+  };
+
+  const renameFile = (oldPath, rawPath) => {
+    const path = cleanFilePath(rawPath);
+    if (!isValidFilePath(path)) {
+      toast('Use a valid file path like about.html or assets/app.js.', 'err');
+      return;
+    }
+    if (path === oldPath) {
+      setFileAction(null);
+      return;
+    }
+    if (filesRef.current.some((f) => f.path === path)) {
+      toast('A file with that name already exists.', 'err');
+      return;
+    }
+    const next = filesRef.current
+      .map((f) => (f.path === oldPath ? { ...f, path } : f))
+      .sort((a, b) => a.path.localeCompare(b.path));
+    applyFilesChange(next);
+    if (activePath === oldPath) setActivePath(path);
+    setFileAction(null);
+    setFileActionValue('');
+    toast('File renamed. Save changes to keep it, and update any links that pointed to the old name.', 'ok');
+  };
+
+  const deleteFile = (path) => {
+    if (filesRef.current.length <= 1) {
+      toast('A project needs at least one file.', 'err');
+      return;
+    }
+    const next = filesRef.current.filter((f) => f.path !== path);
+    applyFilesChange(next);
+    if (activePath === path) setActivePath(next[0]?.path || '');
+    setFileAction(null);
+    setFileActionValue('');
+    toast('File deleted. Save changes to keep it, or restore an earlier version later.', 'ok');
+  };
+
+  const fileTree = useMemo(() => {
+    const groups = new Map();
+    for (const f of files) {
+      const i = f.path.lastIndexOf('/');
+      const dir = i >= 0 ? f.path.slice(0, i) : '';
+      const leaf = i >= 0 ? f.path.slice(i + 1) : f.path;
+      if (!groups.has(dir)) groups.set(dir, []);
+      groups.get(dir).push({ ...f, leaf });
+    }
+    return [...groups.entries()]
+      .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)))
+      .map(([dir, items]) => ({ dir, items: items.sort((a, b) => a.leaf.localeCompare(b.leaf)) }));
+  }, [files]);
 
   const undo = () => {
     const h = histRef.current;
@@ -918,20 +1028,64 @@ export default function Editor({ projectId }) {
 
               {rightTab === 'code' ? (
                 <>
-                  <div className="code-tabs" role="tablist" aria-label="Project files">
-                    {files.map((f) => (
-                      <button
-                        key={f.path}
-                        type="button"
-                        role="tab"
-                        aria-selected={f.path === activePath}
-                        className={`code-tab ${f.path === activePath ? 'active' : ''}`}
-                        onClick={() => setActivePath(f.path)}
-                        title={f.path}
-                      >
-                        {f.path}
-                        {dirtyMap.has(f.path) && <span className="dot" title="Unsaved changes" />}
-                      </button>
+                  <div className="file-tree-toolbar">
+                    <span className="file-tree-label">Project files</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => { setFileAction('new'); setFileActionValue(''); }}
+                      title="Create a new file"
+                    >
+                      <Icon name="plus" size={14} /> New file
+                    </button>
+                  </div>
+                  {fileAction && (
+                    <form
+                      className="file-action-row"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (fileAction === 'new') createFile(fileActionValue);
+                        else renameFile(activePath, fileActionValue);
+                      }}
+                    >
+                      <input
+                        autoFocus
+                        value={fileActionValue}
+                        onChange={(e) => setFileActionValue(e.target.value)}
+                        placeholder={fileAction === 'new' ? 'e.g. about.html or assets/app.js' : 'New file path'}
+                        aria-label={fileAction === 'new' ? 'New file path' : 'Rename file to'}
+                      />
+                      <button type="submit" className="btn btn-sm btn-primary">{fileAction === 'new' ? 'Create' : 'Rename'}</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setFileAction(null); setFileActionValue(''); }}>Cancel</button>
+                    </form>
+                  )}
+                  <div className="file-tree" role="tree" aria-label="Project files">
+                    {fileTree.map((group) => (
+                      <div key={group.dir || '__root'} className="file-group">
+                        {group.dir && <div className="file-folder">{group.dir}/</div>}
+                        {group.items.map((f) => (
+                          <div key={f.path} className={`file-row ${f.path === activePath ? 'active' : ''}`}>
+                            <button
+                              type="button"
+                              role="treeitem"
+                              aria-selected={f.path === activePath}
+                              className="file-link"
+                              onClick={() => setActivePath(f.path)}
+                              title={f.path}
+                            >
+                              <Icon name="code" size={13} />
+                              <span className="file-leaf">{f.leaf}</span>
+                              {dirtyMap.has(f.path) && <span className="dot" title="Unsaved changes" />}
+                            </button>
+                            {f.path === activePath && (
+                              <span className="file-row-actions">
+                                <button type="button" className="file-mini" onClick={() => startRename(f.path)} title="Rename file">Rename</button>
+                                <button type="button" className="file-mini file-mini-danger" onClick={() => deleteFile(f.path)} title="Delete file">Delete</button>
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     ))}
                   </div>
 
