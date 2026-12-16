@@ -24,6 +24,13 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // Preview code always runs in an opaque data-URL document. It must never be
+  // able to navigate its frame to BuilderAI pages, API responses or another
+  // preview document in the application origin.
+  if (req.method === 'GET' && req.headers['sec-fetch-dest'] === 'iframe') {
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    return res.status(403).type('text/plain').send('This resource cannot be framed.');
+  }
   next();
 });
 
@@ -84,7 +91,7 @@ if (hasClient) {
   );
   app.get(/^(?!\/(api|preview|p\/)).*/, (req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self' data:; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));
   });
 } else {

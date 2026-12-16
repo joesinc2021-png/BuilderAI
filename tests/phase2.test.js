@@ -335,6 +335,12 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.match(previewCsp, /sandbox/, 'preview runs in a sandboxed context');
     assert.match(previewCsp, /connect-src 'none'/, 'preview blocks network access from generated apps');
     assert.ok(!previewHtml.includes('serviceWorker'), 'preview never touches the blocked serviceWorker API');
+    assert.match(previewHtml, /<meta http-equiv="Content-Security-Policy" content="[^"]*connect-src 'none'[^"]*">/, 'preview HTML embeds its CSP for opaque data-URL rendering');
+    assert.match(previewHtml, /<base href="[^"]*\/preview\/[a-f0-9]+\/[a-f0-9]+\/">/i, 'preview HTML resolves assets against its preview route');
+    const bridge = await fetch(`${base}${gameDone.project.previewUrl}`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+    assert.equal(bridge.status, 403, 'generated apps cannot navigate the preview frame to server documents');
+    const appFrame = await fetch(`${base}/dashboard`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+    assert.equal(appFrame.status, 403, 'generated apps cannot frame the BuilderAI application');
 
     // ------------------------------------------------ 4. conversational edit
     const websiteId = websiteDone.projectId;

@@ -76,6 +76,8 @@ export default function Editor({ projectId }) {
   // preview
   const [device, setDevice] = useState('desktop');
   const [nonce, setNonce] = useState(1);
+  const [previewPath, setPreviewPath] = useState('index.html');
+  const [previewDataUrl, setPreviewDataUrl] = useState('');
 
   // layout
   const [chatOpen, setChatOpen] = useState(true);
@@ -112,6 +114,7 @@ export default function Editor({ projectId }) {
       resetHistory();
       setIssues({ errors: [], warnings: [], jsErrors: [] });
       setPreviewIssues([]);
+      setPreviewPath('index.html');
       setNonce((n) => n + 1);
     },
     [resetHistory]
@@ -524,12 +527,58 @@ export default function Editor({ projectId }) {
   };
 
   // ----------------------------------------------------------------- preview
-  const previewSrc = projectMeta?.previewUrl ? `${projectMeta.previewUrl}?v=${nonce}` : '';
+  const previewBase = projectMeta?.previewUrl ? projectMeta.previewUrl.replace(/index\.html(?:\?.*)?$/, '') : '';
+  const previewSrc = previewBase ? `${previewBase}${previewPath}${previewPath.includes('?') ? '&' : '?'}v=${nonce}` : '';
+
+  useEffect(() => {
+    if (!previewSrc) {
+      setPreviewDataUrl('');
+      return undefined;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    fetch(previewSrc, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Preview request failed (${res.status}).`);
+        return res.text();
+      })
+      .then((html) => {
+        if (cancelled) return;
+        if (!/<meta[^>]+http-equiv=["']?Content-Security-Policy/i.test(html)) {
+          throw new Error('Preview security policy is missing.');
+        }
+        // A data URL keeps the preview document opaque even with the sandbox's
+        // allow-same-origin token, so it cannot read this parent application.
+        setPreviewDataUrl(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      })
+      .catch((err) => {
+        if (cancelled || err?.name === 'AbortError') return;
+        setPreviewDataUrl('');
+        setPreviewIssues((list) => {
+          const message = `Could not load preview: ${err?.message || 'unknown error'}`;
+          if (list.some((x) => x.message === message)) return list;
+          return [...list.slice(-7), { message, lineno: 0 }];
+        });
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [previewSrc]);
 
   useEffect(() => {
     const onMessage = (ev) => {
       const d = ev?.data;
       if (!d || typeof d !== 'object' || d.source !== 'builderai-preview') return;
+      if (d.type === 'navigate') {
+        const raw = String(d.message || '');
+        const clean = raw.split('#')[0].replace(/^\/+/, '');
+        if (!clean || clean.length > 240 || clean.includes('..') || clean.includes('\\') || /^[a-z][a-z0-9+.-]*:/i.test(clean)) return;
+        setPreviewIssues([]);
+        setPreviewPath(clean);
+        setNonce((n) => n + 1);
+        return;
+      }
       if (d.type === 'runtime-error' || d.type === 'console-error' || d.type === 'unhandled-rejection') {
         const text = String(d.message || 'Preview error').slice(0, 240);
         setPreviewIssues((list) => {
@@ -544,6 +593,7 @@ export default function Editor({ projectId }) {
 
   const reloadPreview = () => {
     setPreviewIssues([]);
+    setPreviewPath('index.html');
     setNonce((n) => n + 1);
   };
 
@@ -981,13 +1031,13 @@ export default function Editor({ projectId }) {
           </div>
 
           <div className="preview-stage" style={device === 'desktop' ? { alignItems: 'stretch' } : undefined}>
-            {previewSrc ? (
+            {previewDataUrl ? (
               <div className={`device-frame device-${device}`}>
                 <iframe
-                  key={nonce}
-                  src={previewSrc}
+                  key={`${nonce}-${previewPath}`}
+                  src={previewDataUrl}
                   title="Generated application preview"
-                  sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads"
                 />
               </div>
             ) : (
