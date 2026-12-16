@@ -139,16 +139,17 @@ Every file you return must be complete, syntactically valid JavaScript and must 
 
 export function repairUser({ errors, files, type }) {
   const listing = files
-    .map((f) => `--- ${f.path} (${f.content.length} chars) ---`)
-    .join('\n');
-  return `The generated project failed validation and must be fixed.
+    .map((f) => `===== FILE: ${f.path} (${f.content.length} chars) =====\n${clip(f.content, 20000)}`)
+    .join('\n\n');
+  return `The generated ${TYPE_LABELS[type] || 'project'} failed validation and must be fixed.
 
 VALIDATION ERRORS:
 ${errors.map((e, i) => `${i + 1}. ${e}`).join('\n')}
 
-Return corrected COMPLETE files (whole file contents, not fragments) that fix every error above while keeping the design and features intact. You may add a missing file or adjust references; keep relative paths and the runtime contract.
+Return corrected COMPLETE files (whole file contents, not fragments) that fix every error above while keeping the design and features intact. Only return the files that need fixing. You may add a missing file or adjust references; keep relative paths and the runtime contract.
 
-Current files: ${listing}
+Current files:
+${listing}
 
 Return exactly:
 {"files": [{"path": "index.html", "content": "..."}]}`;
