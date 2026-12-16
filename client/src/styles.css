@@ -364,3 +364,24 @@ img { max-width: 100%; }
 @media (max-width: 1100px) {
   .hide-sm { display: none !important; }
 }
+
+/* ----------------------------------------------------------- file tree */
+.file-tree-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 6px; border-bottom: 1px solid var(--border); flex: none; }
+.file-tree-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.file-action-row { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: rgba(129, 87, 255, 0.06); flex: none; }
+.file-action-row input { flex: 1; min-width: 0; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-2); color: var(--text); font-size: 12.5px; font-family: var(--mono); }
+.file-action-row input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(129, 87, 255, 0.18); }
+.file-tree { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px; border-bottom: 1px solid var(--border); max-height: 180px; overflow-y: auto; flex: none; }
+.file-group { display: flex; flex-direction: column; gap: 2px; }
+.file-folder { padding: 4px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted); font-family: var(--mono); }
+.file-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; padding-right: 6px; }
+.file-row:hover { background: rgba(129, 87, 255, 0.08); }
+.file-row.active { background: rgba(129, 87, 255, 0.16); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.file-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 5px 8px; border: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-family: var(--mono); cursor: pointer; text-align: left; border-radius: 8px; }
+.file-row.active .file-link, .file-link:hover { color: #fff; }
+.file-leaf { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-link .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; margin-left: auto; }
+.file-row-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.file-mini { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 3px 5px; border-radius: 6px; cursor: pointer; }
+.file-mini:hover { color: #fff; background: rgba(129, 87, 255, 0.18); }
+.file-mini-danger:hover { color: var(--err); background: rgba(255, 90, 110, 0.14); }
