@@ -339,6 +339,18 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.match(previewHtml, /<base href="[^"]*\/preview\/[a-f0-9]+\/[a-f0-9]+\/">/i, 'preview HTML resolves assets against its preview route');
     const bridge = await fetch(`${base}${gameDone.project.previewUrl}`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     assert.equal(bridge.status, 403, 'generated apps cannot navigate the preview frame to server documents');
+
+    const wrapperUrl = new URL(base + gameDone.project.previewUrl);
+    wrapperUrl.pathname = wrapperUrl.pathname.replace('/preview/', '/preview-frame/');
+    const wrapperRes = await fetch(wrapperUrl, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+    assert.equal(wrapperRes.status, 200, 'the trusted preview wrapper is allowed inside the editor iframe');
+    const wrapperHtml = await wrapperRes.text();
+    assert.match(wrapperRes.headers.get('content-security-policy') || '', /frame-ancestors 'self'/, 'wrapper can only be framed by the platform itself');
+    assert.ok(wrapperHtml.includes('sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"'), 'wrapper hosts the generated document inside its own sandbox');
+    assert.ok(wrapperHtml.includes("data:text/html;charset=utf-8,' + encodeURIComponent(html)"), 'generated HTML is loaded as an opaque data-URL document');
+    assert.ok(wrapperHtml.includes('Preview security policy is missing.'), 'wrapper refuses documents without an embedded CSP');
+    const dashboardFrame = await fetch(`${base}/dashboard`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
+    assert.equal(dashboardFrame.status, 403, 'generated code cannot navigate the frame to application pages');
     const appFrame = await fetch(`${base}/dashboard`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     assert.equal(appFrame.status, 403, 'generated apps cannot frame the BuilderAI application');
 
