@@ -65,23 +65,9 @@ const PREVIEW_SHIM = `<script>
     try { Object.defineProperty(window, 'localStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.localStorage = new MemoryStorage(); }
     try { Object.defineProperty(window, 'sessionStorage', { configurable: true, value: new MemoryStorage() }); } catch (e) { window.sessionStorage = new MemoryStorage(); }
   }
-  // Preview iframes are sandboxed without allow-same-origin, so reading the
-  // native navigator.serviceWorker accessor logs a security error even inside
-  // try/catch. Install the in-memory stub directly instead of probing it.
-  var swStub = {
-    controller: null,
-    ready: Promise.resolve({ scope: '', active: null }),
-    getRegistration: function () { return Promise.resolve(undefined); },
-    getRegistrations: function () { return Promise.resolve([]); },
-    register: function () { return Promise.reject(new Error('Service workers are unavailable in BuilderAI preview mode.')); },
-    addEventListener: function () {},
-    removeEventListener: function () {},
-  };
-  try {
-    Object.defineProperty(Navigator.prototype, 'serviceWorker', { configurable: true, get: function () { return swStub; } });
-  } catch (e) {
-    try { Object.defineProperty(navigator, 'serviceWorker', { configurable: true, get: function () { return swStub; } }); } catch (e2) {}
-  }
+  // Sandboxed preview frames cannot use service workers. Any access to
+  // navigator.serviceWorker, including redefining it via defineProperty,
+  // emits a browser security error, so generated apps must avoid it here.
   try {
     Object.defineProperty(window, 'caches', { configurable: true, value: { open: function () { return Promise.resolve({ addAll: function () { return Promise.resolve(); }, add: function () { return Promise.resolve(); }, put: function () { return Promise.resolve(); }, match: function () { return Promise.resolve(undefined); }, keys: function () { return Promise.resolve([]); } }); }, match: function () { return Promise.resolve(undefined); }, has: function () { return Promise.resolve(false); }, delete: function () { return Promise.resolve(false); }, keys: function () { return Promise.resolve([]); } } });
   } catch (e3) {}

@@ -1504,11 +1504,11 @@ self.addEventListener('fetch', function (event) {
       showScreen('home');
     });
 
-    try {
-      if (navigator.serviceWorker) {
+    if (window.location.pathname.indexOf('/preview/') !== 0 && 'serviceWorker' in navigator) {
+      try {
         navigator.serviceWorker.register('sw.js').catch(function () { /* offline cache unavailable */ });
-      }
-    } catch (e) { /* sandboxed preview frames cannot use service workers */ }
+      } catch (e) { /* service workers unavailable on this host */ }
+    }
 
     render();
     showScreen('home');
