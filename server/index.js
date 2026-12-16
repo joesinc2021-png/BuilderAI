@@ -9,6 +9,7 @@ import projectsRoutes, { templatesRouter } from './routes/projects.js';
 import hostingRoutes from './routes/hosting.js';
 import { publicUser } from './store.js';
 import { currentUser } from './auth.js';
+import { platformAiAvailable } from './ai/engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');

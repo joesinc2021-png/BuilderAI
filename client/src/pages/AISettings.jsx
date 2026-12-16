@@ -20,6 +20,13 @@ function engineTone(engine) {
       text: `Projects are generated and edited with your connected provider (${engine.label || engine.provider}). Your key is used only for your own requests.`,
     };
   }
+  if (engine.mode === 'invalid') {
+    return {
+      label: 'AI provider needs attention',
+      cls: 'badge-warn',
+      text: engine.configError || 'Your saved AI provider could not be used. Re-enter your API key below to reconnect.',
+    };
+  }
   return {
     label: 'Local Starter Engine',
     cls: 'badge-warn',
@@ -207,8 +214,8 @@ export default function AISettings() {
                 </div>
               </div>
               <span className={`badge ${tone.cls}`}>
-                <Icon name={active === 'local' ? 'alert' : 'check'} size={12} />
-                {active === 'local' ? 'Fallback engine' : active === 'platform' ? 'Platform AI' : 'Your own AI'}
+                <Icon name={active === 'local' || active === 'invalid' ? 'alert' : 'check'} size={12} />
+                {active === 'local' ? 'Fallback engine' : active === 'platform' ? 'Platform AI' : active === 'byok' ? 'Your own AI' : 'Needs attention'}
               </span>
             </div>
             <p className="muted" style={{ margin: '14px 0 0', lineHeight: 1.6 }}>{tone.text}</p>
@@ -265,6 +272,12 @@ export default function AISettings() {
               <p className="muted small" style={{ margin: '0 0 14px', lineHeight: 1.6 }}>
                 Connect your own provider and model. Keys are encrypted on the server and never appear in the browser, logs or generated projects.
               </p>
+
+              {!config.connected && config.needsReentry && (
+                <div className="form-error" role="alert" style={{ marginBottom: 12 }}>
+                  <Icon name="alert" size={14} /> {config.error || 'Your saved API key could not be used. Re-enter your key to reconnect.'}
+                </div>
+              )}
 
               {config.connected ? (
                 <div className="panel" style={{ padding: 14 }}>

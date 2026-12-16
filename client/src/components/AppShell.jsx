@@ -58,12 +58,12 @@ export default function AppShell({ children }) {
                   width: 7,
                   height: 7,
                   borderRadius: '50%',
-                  background: engine.mode === 'local' ? '#ffb454' : '#2fd18b',
+                  background: engine.mode === 'local' || engine.mode === 'invalid' ? '#ffb454' : '#2fd18b',
                   flex: 'none',
                 }}
               />
               <span className="truncate" title={engine.label}>
-                {engine.mode === 'local' ? 'Local Starter Engine' : engine.label}
+                {engine.mode === 'local' ? 'Local Starter Engine' : engine.mode === 'invalid' ? 'AI provider needs attention' : engine.label}
               </span>
             </div>
           )}

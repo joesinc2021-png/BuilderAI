@@ -22,27 +22,58 @@ export const AI_MODES = ['platform', 'byok', 'local'];
 
 function platformConfig() {
   const env = process.env;
-  const explicit = (env.BUILDERAI_AI_PROVIDER || '').toLowerCase();
-  const candidates = [
-    { provider: explicit, key: env.BUILDERAI_AI_API_KEY },
-    { provider: 'openai', key: env.OPENAI_API_KEY },
-    { provider: 'anthropic', key: env.ANTHROPIC_API_KEY },
-    { provider: 'google', key: env.GEMINI_API_KEY || env.GOOGLE_API_KEY },
-  ].filter((c) => c.provider && c.key);
-  if (!candidates.length) return null;
-  const chosen = candidates[0];
+  const explicit = String(env.BUILDERAI_AI_PROVIDER || '').trim().toLowerCase();
+  const explicitKey = env.BUILDERAI_AI_API_KEY || env.BUILDERAI_AI_KEY;
+  const envKeys = {
+    openai: env.OPENAI_API_KEY,
+    anthropic: env.ANTHROPIC_API_KEY,
+    google: env.GEMINI_API_KEY || env.GOOGLE_API_KEY,
+    openrouter: env.OPENROUTER_API_KEY,
+    groq: env.GROQ_API_KEY,
+  };
+  let chosen = null;
+  if (explicit) {
+    const key = explicitKey || envKeys[explicit];
+    if (APP_PROVIDERS[explicit] && key) chosen = { provider: explicit, key };
+  } else {
+    for (const provider of ['openai', 'anthropic', 'google', 'openrouter', 'groq']) {
+      if (envKeys[provider]) {
+        chosen = { provider, key: envKeys[provider] };
+        break;
+      }
+    }
+  }
+  if (!chosen) return null;
   const def = APP_PROVIDERS[chosen.provider];
   if (!def) return null;
+  const baseUrl = env.BUILDERAI_AI_BASE_URL || def.baseUrl;
+  if (!baseUrl) return null;
   return {
     provider: chosen.provider,
     apiKey: chosen.key,
-    model: env.BUILDERAI_AI_MODEL || def.suggestedModels[0],
-    baseUrl: env.BUILDERAI_AI_BASE_URL || def.baseUrl,
+    model: env.BUILDERAI_AI_MODEL || def.suggestedModels[0] || '',
+    baseUrl,
   };
 }
 
 export function platformAiAvailable() {
   return Boolean(platformConfig());
+}
+
+export function savedConfigProblem(user) {
+  const cfg = user?.aiConfig;
+  if (!cfg || !cfg.provider) return null;
+  const def = APP_PROVIDERS[cfg.provider];
+  if (!def) {
+    return `Your saved AI provider "${cfg.provider}" is not supported. Choose a provider again in AI Settings.`;
+  }
+  if (!cfg.encryptedKey) {
+    return 'Your saved AI provider has no stored key. Reconnect it in AI Settings.';
+  }
+  if (!decryptSecret(cfg.encryptedKey)) {
+    return 'Your saved AI provider key could not be decrypted on this server. Re-enter your API key in AI Settings.';
+  }
+  return null;
 }
 
 export function userByokConfig(user) {
@@ -66,6 +97,16 @@ export function userByokConfig(user) {
  * Priority: user's own connected provider → BuilderAI platform AI → Local Starter Engine.
  */
 export function resolveEngine(user) {
+  const problem = savedConfigProblem(user);
+  if (problem) {
+    return {
+      mode: 'invalid',
+      provider: user.aiConfig.provider,
+      model: '',
+      label: 'AI provider needs attention',
+      problem,
+    };
+  }
   const byok = userByokConfig(user);
   if (byok) return { mode: 'byok', ...byok, label: byok.label || APP_PROVIDERS[byok.provider].label };
   const platform = platformConfig();
@@ -85,6 +126,7 @@ export function engineSummary(user) {
     label: engine.label,
     platformAvailable: platformAiAvailable(),
     byokConfigured: Boolean(user?.aiConfig?.encryptedKey),
+    configError: engine.mode === 'invalid' ? engine.problem : null,
   };
 }
 
@@ -99,8 +141,10 @@ function todayKey() {
 
 export function checkAiQuota(user) {
   const day = todayKey();
-  const userUses = data.aiUsage.filter((u) => u.day === day && u.userId === user.id).length;
-  const totalUses = data.aiUsage.filter((u) => u.day === day).length;
+  // Fair-use limits protect BuilderAI AI (platform provider) only. Users bringing their own key are not capped.
+  const platformEntry = (u) => u.day === day && u.mode === 'platform';
+  const userUses = data.aiUsage.filter((u) => platformEntry(u) && u.userId === user.id).length;
+  const totalUses = data.aiUsage.filter((u) => platformEntry(u)).length;
   if (userUses >= DAILY_PER_USER) {
     return {
       ok: false,
@@ -203,8 +247,11 @@ function asFiles(payload) {
 
 // ------------------------------------------------------------------ generation
 
-export async function generateProject({ user, type, prompt, settings = {}, onProgress = () => {} }) {
+export async function generateProject({ user, type, prompt, settings = {}, onProgress = () => {}, signal }) {
   const engine = resolveEngine(user);
+  if (engine.mode === 'invalid') {
+    throw new AiError(engine.problem, { status: 400, code: 'invalid_config', provider: engine.provider });
+  }
   const startedAt = Date.now();
   const steps = [
     { id: 'understanding', label: 'Understanding your idea' },
@@ -263,6 +310,7 @@ export async function generateProject({ user, type, prompt, settings = {}, onPro
       maxTokens,
       temperature,
       timeoutMs,
+      signal,
     });
     modelUsed = res.model || modelUsed;
     totalUsage.promptTokens += res.usage?.prompt_tokens ?? res.usage?.input_tokens ?? res.usage?.promptTokenCount ?? 0;
@@ -344,6 +392,7 @@ export async function generateProject({ user, type, prompt, settings = {}, onPro
       files = mergeFiles(files, fixed);
     } catch (err) {
       recordAiUsage({ user, engine, kind: 'repair', usage: null, model: modelUsed, startedAt, ok: false, error: err.message });
+      if (err instanceof AiError && err.code === 'cancelled') throw normalizeEngineError(err, engine);
       break;
     }
     validation = validateFiles(files, type);
@@ -378,8 +427,11 @@ export async function generateProject({ user, type, prompt, settings = {}, onPro
 
 // ------------------------------------------------------------------ conversational edit
 
-export async function editProject({ user, project, message, onProgress = () => {} }) {
+export async function editProject({ user, project, message, onProgress = () => {}, signal }) {
   const engine = resolveEngine(user);
+  if (engine.mode === 'invalid') {
+    throw new AiError(engine.problem, { status: 400, code: 'invalid_config', provider: engine.provider });
+  }
   const startedAt = Date.now();
   const emit = (stage, detail) => onProgress({ stage, label: stage, detail });
   const type = project.type || 'website';
@@ -435,6 +487,7 @@ export async function editProject({ user, project, message, onProgress = () => {
       maxTokens: 14000,
       temperature: 0.35,
       timeoutMs: 160000,
+      signal,
     });
     recordAiUsage({ user, engine, kind: 'edit', usage: raw.usage, model: raw.model || engine.model, startedAt, ok: true });
     payload = extractJson(raw.text);
@@ -485,6 +538,7 @@ export async function editProject({ user, project, message, onProgress = () => {
         maxTokens: 12000,
         temperature: 0.15,
         timeoutMs: 140000,
+        signal,
       });
       recordAiUsage({ user, engine, kind: 'repair', usage: raw.usage, model: raw.model || engine.model, startedAt, ok: true });
       const fixed = asFiles(extractJson(raw.text));
