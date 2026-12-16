@@ -360,3 +360,7 @@ img { max-width: 100%; }
 .skeleton { border-radius: 12px; background: linear-gradient(90deg, rgba(132, 112, 226, 0.08), rgba(132, 112, 226, 0.18), rgba(132, 112, 226, 0.08)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; } }
+
+@media (max-width: 1100px) {
+  .hide-sm { display: none !important; }
+}

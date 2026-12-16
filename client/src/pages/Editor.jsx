@@ -39,10 +39,6 @@ function formatWhen(ts) {
   }
 }
 
-function globalPreviewErrors() {
-  return [];
-}
-
 export default function Editor({ projectId }) {
   const { navigate } = useRouter();
   const toast = useToast();
