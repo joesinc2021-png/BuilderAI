@@ -498,7 +498,7 @@ export default function NewProject() {
                 <span className="field-hint">Describe your idea to continue</span>
               )}
               <button type="button" className="btn btn-primary" onClick={next} disabled={step === 1 && !canContinueFromDescribe}>
-                Continue <Icon name="chevron-right" size={16} />
+                Continue →
               </button>
             </div>
           </div>
