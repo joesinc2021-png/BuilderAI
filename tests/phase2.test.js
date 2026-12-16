@@ -337,6 +337,13 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.ok(!previewHtml.includes('serviceWorker'), 'preview never touches the blocked serviceWorker API');
     assert.match(previewHtml, /<meta http-equiv="Content-Security-Policy" content="[^"]*connect-src 'none'[^"]*">/, 'preview HTML embeds its CSP for opaque data-URL rendering');
     assert.match(previewHtml, /<base href="[^"]*\/preview\/[a-f0-9]+\/[a-f0-9]+\/">/i, 'preview HTML resolves assets against its preview route');
+    const shimStart = previewHtml.indexOf('<script>');
+    const shimEnd = previewHtml.indexOf('</script>', shimStart);
+    assert.ok(shimStart !== -1 && shimEnd > shimStart, 'preview injects its sandbox shim');
+    assert.doesNotThrow(
+      () => new Function(previewHtml.slice(shimStart + '<script>'.length, shimEnd)),
+      'injected preview shim must parse as valid JavaScript'
+    );
     const bridge = await fetch(`${base}${gameDone.project.previewUrl}`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     assert.equal(bridge.status, 403, 'generated apps cannot navigate the preview frame to server documents');
 
@@ -349,6 +356,13 @@ test('Phase 2 engine: real generation, edit, persistence, invalid config, provid
     assert.ok(wrapperHtml.includes('sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads allow-pointer-lock"'), 'wrapper hosts the generated document inside its own sandbox');
     assert.ok(wrapperHtml.includes("data:text/html;charset=utf-8,' + encodeURIComponent(html)"), 'generated HTML is loaded as an opaque data-URL document');
     assert.ok(wrapperHtml.includes('Preview security policy is missing.'), 'wrapper refuses documents without an embedded CSP');
+    const wrapperScriptStart = wrapperHtml.indexOf('<script>');
+    const wrapperScriptEnd = wrapperHtml.indexOf('</script>', wrapperScriptStart);
+    assert.ok(wrapperScriptStart !== -1 && wrapperScriptEnd > wrapperScriptStart, 'wrapper includes its navigation script');
+    assert.doesNotThrow(
+      () => new Function(wrapperHtml.slice(wrapperScriptStart + '<script>'.length, wrapperScriptEnd)),
+      'preview wrapper script must parse as valid JavaScript'
+    );
     const dashboardFrame = await fetch(`${base}/dashboard`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     assert.equal(dashboardFrame.status, 403, 'generated code cannot navigate the frame to application pages');
     const appFrame = await fetch(`${base}/dashboard`, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
